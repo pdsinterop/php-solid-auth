@@ -5,8 +5,8 @@ namespace Pdsinterop\Solid\Auth\Utils;
 use DateInterval;
 use Exception;
 use Jose\Component\Core\JWK;
+use Jose\Component\KeyManagement\KeyConverter\RSAKey;
 use Jose\Component\Core\Util\ECKey;
-use Jose\Component\Core\Util\RSAKey;
 use Lcobucci\Clock\SystemClock;
 use Lcobucci\JWT\Configuration;
 use Lcobucci\JWT\Signer\Ecdsa\Sha256;
@@ -294,7 +294,7 @@ class DPop {
 		// 5.  that the JWT is signed using the public key contained in the
 		//     "jwk" header of the JWT,
 		$jwk = $dpop->headers()->get("jwk");
-		$webTokenJwk = JWK::createFromJson(json_encode($jwk));
+		$webTokenJwk = new JWK($jwk);
 		switch ($alg) {
 			case "RS256":
 				$pem = RSAKey::createFromJWK($webTokenJwk)->toPEM();
@@ -302,7 +302,7 @@ class DPop {
 			break;
 			case "ES256":
 				$pem = ECKey::convertToPEM($webTokenJwk);
-                $signer = Sha256::create();
+				$signer = Sha256::create();
 			break;
 			default:
 				throw new InvalidTokenException("unsupported algorithm");
