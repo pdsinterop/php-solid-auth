@@ -150,12 +150,12 @@ class DPop {
 	 * When the DPoP proof is used in conjunction with the presentation of
 	 * an access token in protected resource access, see Section 7, the DPoP
 	 * proof MUST also contain the following claim:
-     *   ath: hash of the access token.  The value MUST be the result of a
-     *   base64url encoding (as defined in Section 2 of [RFC7515]) the
-     *   SHA-256 [SHS] hash of the ASCII encoding of the associated access
-     *   token's value.
-     * See also: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-dpop#section-7
-     * 
+	 *   ath: hash of the access token.  The value MUST be the result of a
+	 *   base64url encoding (as defined in Section 2 of [RFC7515]) the
+	 *   SHA-256 [SHS] hash of the ASCII encoding of the associated access
+	 *   token's value.
+	 * See also: https://datatracker.ietf.org/doc/html/draft-ietf-oauth-dpop#section-7
+	 * 
 	 * Validates the above part of the oauth dpop specification
 	 *
 	 * @param  string $jwt  JWT access token, raw
