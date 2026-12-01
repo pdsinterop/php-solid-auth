@@ -4,9 +4,6 @@ namespace Pdsinterop\Solid\Auth\Utils;
 
 use DateInterval;
 use Exception;
-use Jose\Component\Core\JWK;
-use Jose\Component\Core\Util\ECKey;
-use Jose\Component\Core\Util\RSAKey;
 use Lcobucci\Clock\SystemClock;
 use Lcobucci\JWT\Configuration;
 use Lcobucci\JWT\Signer\Ecdsa\Sha256;
