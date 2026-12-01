@@ -166,7 +166,26 @@ class DPop {
 	public function validateJwtDpop($jwt, $dpop, $request) {
 		$this->validateDpop($dpop, $request);
 		$jwtConfig = Configuration::forUnsecuredSigner();
-		$jwtConfig->parser()->parse($dpop);
+		$jwt = $jwtConfig->parser()->parse($jwt);
+		$cnf = $jwt->claims()->get("cnf");
+
+		if ($cnf === null) {
+			throw new InvalidTokenException('JWT Confirmation claim (cnf) is missing');
+		}
+
+		if (!isset($cnf['jkt'])) {
+			throw new InvalidTokenException('JWT Confirmation claim (cnf) is missing Thumbprint (jkt)');
+		}
+
+		$jkt = $cnf['jkt'];
+
+		$dpopJwt = $jwtConfig->parser()->parse($dpop);
+		$jwk = $dpopJwt->headers()->get('jwk');
+
+		$jwkThumbprint = $this->makeJwkThumbprint($jwk);
+		if ($jwkThumbprint !== $jkt) {
+			throw new InvalidTokenException('ID Token JWK Thumbprint (jkt) does not match the JWK from DPoP header');
+		}
 
 		/**
 		 * @FIXME: ATH claim is not yet supported/required by the Solid OIDC specification.
