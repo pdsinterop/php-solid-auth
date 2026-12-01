@@ -13,6 +13,7 @@ use Pdsinterop\Solid\Auth\Exception\InvalidTokenException;
  * @coversDefaultClass \Pdsinterop\Solid\Auth\Utils\DPop
  * @covers ::<!public>
  * @covers ::__construct
+ * @covers \Pdsinterop\Solid\Auth\Utils\DPop::validateJwt
  *
  * @uses \Pdsinterop\Solid\Auth\Utils\Base64Url
  * @uses \Pdsinterop\Solid\Auth\Utils\DPop::makeJwkThumbprint
