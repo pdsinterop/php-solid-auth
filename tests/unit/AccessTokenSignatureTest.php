@@ -17,12 +17,16 @@ use Pdsinterop\Solid\Auth\Exception\InvalidTokenException;
  * @covers ::<!public>
  * @covers ::__construct
  * @covers ::getWebId
- * @uses ::makeJwkThumbprint
+ * @covers ::validateDpop
+ * @covers ::validateJwt
+ * @covers ::validateJwtDpop
  * @covers \Pdsinterop\Solid\Auth\Utils\Bearer
  *
  * @uses \Pdsinterop\Solid\Auth\Utils\Base64Url
- * @uses \Pdsinterop\Solid\Auth\Utils\JtiValidator
+ * @uses \Pdsinterop\Solid\Auth\Utils\Base64Url::encode
  * @uses \Pdsinterop\Solid\Auth\Utils\DPop
+ * @uses \Pdsinterop\Solid\Auth\Utils\DPop::makeJwkThumbprint
+ * @uses \Pdsinterop\Solid\Auth\Utils\JtiValidator
  */
 class AccessTokenSignatureTest extends AbstractTestCase
 {
