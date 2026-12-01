@@ -25,7 +25,9 @@ use Psr\Http\Message\ServerRequestInterface;
  */
 class Bearer {
 
-    private JtiValidator $jtiValidator;
+	private JtiValidator $jtiValidator;
+	private $leeway;
+	private $allowedAlgs;
 
 	public function __construct(JtiValidator $jtiValidator)
 	{
