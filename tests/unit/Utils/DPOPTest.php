@@ -15,6 +15,7 @@ use Pdsinterop\Solid\Auth\Exception\InvalidTokenException;
  * @covers ::__construct
  *
  * @uses \Pdsinterop\Solid\Auth\Utils\Base64Url
+ * @uses \Pdsinterop\Solid\Auth\Utils\DPop::makeJwkThumbprint
  * @uses \Pdsinterop\Solid\Auth\Utils\JtiValidator
  */
 class DPOPTest extends AbstractTestCase
