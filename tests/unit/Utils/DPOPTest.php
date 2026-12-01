@@ -35,6 +35,13 @@ class DPOPTest extends AbstractTestCase
         $privateKey = file_get_contents($keyPath . '/private.key');
         $publicKey  = file_get_contents($keyPath . '/public.key');
 
+        $keyInfo = \openssl_pkey_get_details(\openssl_pkey_get_public($publicKey));
+        $jwk = [
+            'kty' => 'RSA',
+            'n' => Base64Url::encode($keyInfo['rsa']['n']),
+            'e' => Base64Url::encode($keyInfo['rsa']['e']),
+        ];
+
         //https://datatracker.ietf.org/doc/html/rfc9068#section-2.2
         $this->accessToken = $this->sign([
             "header" => [
@@ -47,7 +54,8 @@ class DPOPTest extends AbstractTestCase
                 'exp' => time()+3600,
                 'aud' => 'example.com',
                 'sub' => self::MOCK_SUBJECT,
-                'jti' => time() // any changing value will do for the tests
+                'jti' => time(), // any changing value will do for the tests
+                'cnf' => ['jkt' => (new DPop($this->createMockJtiValidator()))->makeJwkThumbprint($jwk)]
             ]
         ]); 
 
@@ -72,7 +80,7 @@ class DPOPTest extends AbstractTestCase
             'iat' => time(),
             'nbf' => time(),
             'exp' => time()+3600,
-            'ath' => hash('SHA256', $this->accessToken['token']),
+            'ath' => Base64Url::encode(hash('sha256', $this->accessToken['token'], true)),
             'jti' => time() // any changing value will do for the tests
         ];
 
@@ -491,13 +499,15 @@ class DPOPTest extends AbstractTestCase
      */
     final public function testGetWebIdWithDpopWithoutSub(): void
     {
+        unset($this->accessToken['payload']['sub']);
+        $accessToken = $this->sign($this->accessToken);
+
         $this->dpop['header']['jwk'][JwkParameter::KEY_ID] = self::MOCK_THUMBPRINT;
         $this->dpop['payload']['cnf'] = ['jkt' => self::MOCK_THUMBPRINT];
         $this->dpop['payload']['jti'] = 'mock jti';
+        // NOTE: We have to recalculate ath after changing the access token payload
+        $this->dpop['payload']['ath'] = Base64Url::encode(hash('sha256', $accessToken['token'], true));
         $token = $this->sign($this->dpop);
-
-        unset($this->accessToken['payload']['sub']);
-        $accessToken = $this->sign($this->accessToken);
 
         $mockJtiValidator = $this->createMockJtiValidator();
         $mockJtiValidator->expects($this->once())

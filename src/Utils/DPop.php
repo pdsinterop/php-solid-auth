@@ -31,6 +31,8 @@ class DPop {
 	public function __construct(JtiValidator $jtiValidator)
 	{
 		$this->jtiValidator = $jtiValidator;
+		$this->leeway = 'PT60S'; // allow 60 seconds clock skew
+		$this->allowedAlgs = ["RS256", "ES256"];
 	}
 
 	/**
@@ -165,16 +167,18 @@ class DPop {
 	 */
 	public function validateJwtDpop($jwt, $dpop, $request) {
 		$this->validateDpop($dpop, $request);
-		$jwtConfig = Configuration::forUnsecuredSigner();
-		$jwt = $jwtConfig->parser()->parse($jwt);
-		$cnf = $jwt->claims()->get("cnf");
+		$this->validateJwt($jwt, $request);
 
+		$jwtConfig = Configuration::forUnsecuredSigner();
+		$accessToken = $jwtConfig->parser()->parse($jwt);
+
+		$cnf = $accessToken->claims()->get("cnf");
 		if ($cnf === null) {
-			throw new InvalidTokenException('JWT Confirmation claim (cnf) is missing');
+			throw new InvalidTokenException('Access token Confirmation claim (cnf) is missing');
 		}
 
 		if (!isset($cnf['jkt'])) {
-			throw new InvalidTokenException('JWT Confirmation claim (cnf) is missing Thumbprint (jkt)');
+			throw new InvalidTokenException('Access token Confirmation claim (cnf) is missing Thumbprint (jkt)');
 		}
 
 		$jkt = $cnf['jkt'];
@@ -184,17 +188,27 @@ class DPop {
 
 		$jwkThumbprint = $this->makeJwkThumbprint($jwk);
 		if ($jwkThumbprint !== $jkt) {
-			throw new InvalidTokenException('ID Token JWK Thumbprint (jkt) does not match the JWK from DPoP header');
+			throw new InvalidTokenException('Access token JWK thumbprint (jkt) does not match JWK from DPoP header');
 		}
 
-		/**
-		 * @FIXME: ATH claim is not yet supported/required by the Solid OIDC specification.
-		 *         Once the Solid spec catches up to the DPOP spec, not having an ATH is incorrect.
-		 *         At that point, instead of returning "true", throw an exception:
-		 *
-		 * @see https://github.com/pdsinterop/php-solid-auth/issues/34
-		 */
-		// throw new InvalidTokenException('DPoP "ath" claim is missing');
+		$ath = $dpopJwt->claims()->get('ath');
+
+		if ($ath !== null) {
+			$expectedAth = Base64Url::encode(hash('sha256', (string) $jwt, true));
+			if (!is_string($ath) || !hash_equals($expectedAth, $ath)) {
+				throw new InvalidTokenException('DPoP "ath" claim does not match the access token');
+			}
+		} else {
+			/**
+			 * @FIXME: ATH claim is not yet supported/required by the Solid OIDC specification.
+			 *         Once the Solid spec catches up to the DPOP spec, not having an ATH is incorrect.
+			 *         At that point throw new InvalidTokenException('DPoP "ath" claim is missing')
+			 *         when it is absent. When it is present, it must match.
+			 *
+			 * @see https://github.com/pdsinterop/php-solid-auth/issues/34
+			 */
+			// throw new InvalidTokenException('DPoP "ath" claim is missing');
+		}
 		return true;
 	}
 
@@ -209,16 +223,17 @@ class DPop {
 	 */
 	public function validateIdTokenDpop($token, $dpop, $request) {
 		$this->validateDpop($dpop, $request);
+		$this->validateIdToken($token, $request);
 		$jwtConfig = Configuration::forUnsecuredSigner();
 		$jwt = $jwtConfig->parser()->parse($token);	
 		$cnf = $jwt->claims()->get("cnf");
 
 		if ($cnf === null) {
-			throw new InvalidTokenException('JWT Confirmation claim (cnf) is missing');
+			throw new InvalidTokenException('ID token Confirmation claim (cnf) is missing');
 		}
 
 		if (!isset($cnf['jkt'])) {
-			throw new InvalidTokenException('JWT Confirmation claim (cnf) is missing Thumbprint (jkt)');
+			throw new InvalidTokenException('ID token Confirmation claim (cnf) is missing Thumbprint (jkt)');
 		}
 
 		$jkt = $cnf['jkt'];
@@ -229,6 +244,69 @@ class DPop {
 		$jwkThumbprint = $this->makeJwkThumbprint($jwk);
 		if ($jwkThumbprint !== $jkt) {
 			throw new InvalidTokenException('ID Token JWK Thumbprint (jkt) does not match the JWK from DPoP header');
+		}
+
+		return true;
+	}
+
+	public function validateJwt($jwt, $request) {
+		$jwtConfig = Configuration::forUnsecuredSigner();
+		$accessToken = $jwtConfig->parser()->parse($jwt);
+/*
+		$cnf = $accessToken->claims()->get("cnf");
+		if ($cnf === null) {
+			throw new InvalidTokenException('Access token Confirmation claim (cnf) is missing');
+		}
+
+		if (!isset($cnf['jkt'])) {
+			throw new InvalidTokenException('Access token Confirmation claim (cnf) is missing Thumbprint (jkt)');
+		}
+*/
+		$exp = $accessToken->claims()->get("exp");
+		if ($exp === null) {
+			throw new InvalidTokenException('Access token has no expiry (exp)');
+		}
+		$validationConstraints = [];
+		$leeway = new DateInterval($this->leeway);
+		$clock = SystemClock::fromUTC();
+		$validationConstraints[] = new LooseValidAt($clock, $leeway); // It will use the current time to validate (iat, nbf and exp)
+		if (!$jwtConfig->validator()->validate($accessToken, ...$validationConstraints)) {
+			$jwtConfig->validator()->assert($accessToken, ...$validationConstraints); // throws an explanatory exception
+		}
+
+		$alg = $accessToken->headers()->get("alg");
+		if ($alg === "none") {
+			throw new InvalidTokenException('Access token without signature is not allowed');
+		}
+		if (!in_array($alg, $this->allowedAlgs)) {
+			throw new InvalidTokenException('Access token algorithm is not allowed');
+		}
+
+		return true;
+	}
+
+	public function validateIdToken($idTokenJwt, $request) {
+		$jwtConfig = Configuration::forUnsecuredSigner();
+		$idToken = $jwtConfig->parser()->parse($idTokenJwt);
+
+		$exp = $accessToken->claims()->get("exp");
+		if ($exp === null) {
+			throw new InvalidTokenException('Access token has no expiry (exp)');
+		}
+		$validationConstraints = [];
+		$leeway = new DateInterval($this->leeway);
+		$clock = SystemClock::fromUTC();
+		$validationConstraints[] = new LooseValidAt($clock, $leeway); // It will use the current time to validate (iat, nbf and exp)
+		if (!$jwtConfig->validator()->validate($accessToken, ...$validationConstraints)) {
+			$jwtConfig->validator()->assert($accessToken, ...$validationConstraints); // throws an explanatory exception
+		}
+
+		$alg = $accessToken->headers()->get("alg");
+		if ($alg === "none") {
+			throw new InvalidTokenException('Access token without signature is not allowed');
+		}
+		if (!in_array($alg, $this->allowedAlgs)) {
+			throw new InvalidTokenException('Access token algorithm is not allowed');
 		}
 
 		return true;
@@ -353,7 +431,7 @@ class DPop {
 
 		// 8.  the token was issued within an acceptable timeframe (see Section 9.1), and
 
-		$leeway = new DateInterval("PT60S"); // allow 60 seconds clock skew
+		$leeway = new DateInterval($this->leeway);
 		$clock = SystemClock::fromUTC();
 		$validationConstraints[] = new LooseValidAt($clock, $leeway); // It will use the current time to validate (iat, nbf and exp)
 		if (!$jwtConfig->validator()->validate($dpop, ...$validationConstraints)) {
