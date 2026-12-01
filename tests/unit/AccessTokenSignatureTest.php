@@ -17,8 +17,8 @@ use Pdsinterop\Solid\Auth\Exception\InvalidTokenException;
  * @covers ::<!public>
  * @covers ::__construct
  * @covers ::getWebId
+ * @uses ::makeJwkThumbprint
  * @covers \Pdsinterop\Solid\Auth\Utils\Bearer
- * @covers \Pdsinterop\Solid\Auth\Utils\TokenVerifier
  *
  * @uses \Pdsinterop\Solid\Auth\Utils\Base64Url
  * @uses \Pdsinterop\Solid\Auth\Utils\JtiValidator
