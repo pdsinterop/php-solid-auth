@@ -190,6 +190,9 @@ class WAC {
 	}	
 
 	private function getUserGrants($resourceUri, $webId) {
+		if ($webId === 'public' || $webId === '') {
+			return array();
+		}
 		$resourcePath = $this->getPathFromUri($resourceUri);
 		$aclPath = $this->getAclPath($resourcePath);
 		if (!$aclPath) {
