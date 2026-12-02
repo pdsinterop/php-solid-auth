@@ -208,6 +208,9 @@ class TokenGenerator
                 $body['id_token'] = $idToken;
                 // $body['refresh_token'] = str_repeat('a', 209); // FIXME: Remove this, DO NOT MERGE. Podpro doesn't like refresh tokens longer than 209 characters;
 
+                if ($dpop) {
+                    $body['token_type'] = 'DPoP';
+                }
                 return new JsonResponse($body);
             } catch (\Exception $e) {
                 // leave the response as it was;
