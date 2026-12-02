@@ -291,7 +291,7 @@ class DPop {
 		$jwtConfig = Configuration::forUnsecuredSigner();
 		$idToken = $jwtConfig->parser()->parse($idTokenJwt);
 
-		$exp = $accessToken->claims()->get("exp");
+		$exp = $idToken->claims()->get("exp");
 		if ($exp === null) {
 			throw new InvalidTokenException('Access token has no expiry (exp)');
 		}
@@ -299,11 +299,11 @@ class DPop {
 		$leeway = new DateInterval($this->leeway);
 		$clock = SystemClock::fromUTC();
 		$validationConstraints[] = new LooseValidAt($clock, $leeway); // It will use the current time to validate (iat, nbf and exp)
-		if (!$jwtConfig->validator()->validate($accessToken, ...$validationConstraints)) {
-			$jwtConfig->validator()->assert($accessToken, ...$validationConstraints); // throws an explanatory exception
+		if (!$jwtConfig->validator()->validate($idToken, ...$validationConstraints)) {
+			$jwtConfig->validator()->assert($idToken, ...$validationConstraints); // throws an explanatory exception
 		}
 
-		$alg = $accessToken->headers()->get("alg");
+		$alg = $idToken->headers()->get("alg");
 		if ($alg === "none") {
 			throw new InvalidTokenException('Access token without signature is not allowed');
 		}
