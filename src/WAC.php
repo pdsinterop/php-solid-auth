@@ -34,7 +34,9 @@ class WAC {
 		if ($userGrants) {
 			$wacHeaders[] = "user=\"$userGrants\"";
 		} else {
-			$wacHeaders[] = "user=\"$publicGrants\"";
+			if ($webId === "public") {
+				$wacHeaders[] = "user=\"$publicGrants\"";
+			}
 		}
 		if ($publicGrants) {
 			$wacHeaders[] = "public=\"$publicGrants\"";
