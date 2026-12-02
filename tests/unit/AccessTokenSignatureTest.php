@@ -384,7 +384,4 @@ class AccessTokenSignatureTest extends AbstractTestCase
         openssl_sign($input, $signature, $privateKey, OPENSSL_ALGO_SHA256);
         return $input . '.' . Base64Url::encode($signature);
     }
-
-    private function generateTokenHash($token) {
-    }
 }
