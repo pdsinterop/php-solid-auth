@@ -293,7 +293,7 @@ class DPop {
 
 		$exp = $idToken->claims()->get("exp");
 		if ($exp === null) {
-			throw new InvalidTokenException('Access token has no expiry (exp)');
+			throw new InvalidTokenException('ID token has no expiry (exp)');
 		}
 		$validationConstraints = [];
 		$leeway = new DateInterval($this->leeway);
@@ -305,10 +305,10 @@ class DPop {
 
 		$alg = $idToken->headers()->get("alg");
 		if ($alg === "none") {
-			throw new InvalidTokenException('Access token without signature is not allowed');
+			throw new InvalidTokenException('ID token without signature is not allowed');
 		}
 		if (!in_array($alg, $this->allowedAlgs)) {
-			throw new InvalidTokenException('Access token algorithm is not allowed');
+			throw new InvalidTokenException('ID token algorithm is not allowed');
 		}
 
 		return true;
