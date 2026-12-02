@@ -25,11 +25,15 @@ use Psr\Http\Message\ServerRequestInterface;
  */
 class Bearer {
 
-    private JtiValidator $jtiValidator;
+	private JtiValidator $jtiValidator;
+	private $leeway;
+	private $allowedAlgs;
 
 	public function __construct(JtiValidator $jtiValidator)
 	{
 		$this->jtiValidator = $jtiValidator;
+		$this->leeway = 'PT60S';
+		$this->allowedAlgs = ['RS256', 'ES256'];
 	}
 
 	/**
@@ -62,6 +66,7 @@ class Bearer {
 
 			try {
 				$this->validateIdToken($idToken, $request);
+				// $this->validateJwtIdToken($jwt, $idToken, $request); FIXME: removed this check - uncertain how other implementations work
 			} catch (RequiredConstraintsViolated $e) {
 				throw new InvalidTokenException($e->getMessage(), 0, $e);
 			}
@@ -72,31 +77,100 @@ class Bearer {
 	}
 
 	/**
-	 * @param  string $jwt  JWT access token, raw
+	 * @param  string $jwt JWT access token, raw
 	 * @param  ServerRequestInterface $request Server Request
 	 * @return bool
-	 *
-	 * FIXME: Add more validations to the token;
 	 */
 	public function validateJwt($jwt, $request) {
 		$jwtConfig = Configuration::forUnsecuredSigner();
-		$jwtConfig->parser()->parse($jwt);
+		$accessToken = $jwtConfig->parser()->parse($jwt);
+
+		$exp = $accessToken->claims()->get("exp");
+		if ($exp === null) {
+			throw new InvalidTokenException('Access token has no expiry (exp)');
+		}
+		$validationConstraints = [];
+		$leeway = new DateInterval($this->leeway);
+		$clock = SystemClock::fromUTC();
+		$validationConstraints[] = new LooseValidAt($clock, $leeway); // It will use the current time to validate (iat, nbf and exp)
+		if (!$jwtConfig->validator()->validate($accessToken, ...$validationConstraints)) {
+			$jwtConfig->validator()->assert($accessToken, ...$validationConstraints); // throws an explanatory exception
+		}
+
+		$alg = $accessToken->headers()->get("alg");
+		if ($alg === "none") {
+			throw new InvalidTokenException('Access token without signature is not allowed');
+		}
+
+		if (!in_array($alg, $this->allowedAlgs)) {
+			throw new InvalidTokenException('Access token algorithm is not allowed');
+		}
+
 		return true;
 	}
 
 	/**
-	 * validates that the provided OIDC ID Token
-	 * @param  string $token The OIDS ID Token (raw)
+	 * validates the provided OIDC ID Token
+	 * @param  string $token The OIDC ID Token (raw)
 	 * @param  ServerRequestInterface $request Server Request
-	 * @return bool          True if the id token is valid
+	 * @return bool True if the id token is valid
 	 * @throws InvalidTokenException when the tokens is not valid
-	 *
-	 * FIXME: Add more validations to the token;
 	 */
-	public function validateIdToken($token, $request) {
+	public function validateIdToken($idTokenJwt, $request) {
 		$jwtConfig = Configuration::forUnsecuredSigner();
-		$jwtConfig->parser()->parse($token);
+		$idToken = $jwtConfig->parser()->parse($idTokenJwt);
+
+		$exp = $idToken->claims()->get("exp");
+		if ($exp === null) {
+			throw new InvalidTokenException('ID token has no expiry (exp)');
+		}
+		$validationConstraints = [];
+		$leeway = new DateInterval($this->leeway);
+		$clock = SystemClock::fromUTC();
+		$validationConstraints[] = new LooseValidAt($clock, $leeway); // It will use the current time to validate (iat, nbf and exp)
+		if (!$jwtConfig->validator()->validate($idToken, ...$validationConstraints)) {
+			$jwtConfig->validator()->assert($idToken, ...$validationConstraints); // throws an explanatory exception
+		}
+
+		$alg = $idToken->headers()->get("alg");
+		if ($alg === "none") {
+			throw new InvalidTokenException('ID token without signature is not allowed');
+		}
+
+		if (!in_array($alg, $this->allowedAlgs)) {
+			throw new InvalidTokenException('ID token algorithm is not allowed');
+		}
+
 		return true;
+	}
+
+	/**
+	 * validates that the provided OIDC ID Token at_hash matches the access token
+	 * @param  string $token The OIDC ID Token (raw)
+	 * @param  ServerRequestInterface $request Server Request
+	 * @return bool True if the id token is valid
+	 * @throws InvalidTokenException when the tokens is not valid
+	 */
+	public function validateJwtIdToken($jwt, $idTokenJwt, $request) {
+		$jwtConfig = Configuration::forUnsecuredSigner();
+		$idToken = $jwtConfig->parser()->parse($idTokenJwt);
+		$accessToken = $jwtConfig->parser()->parse($jwt);
+
+		$idTokenAccessTokenHash = $idToken->claims()->get("at_hash");
+		$accessTokenHash = $this->generateTokenHash($jwt);
+
+		if ($idTokenAccessTokenHash !== $accessTokenHash) {
+			throw new InvalidTokenException('ID token access token hash does not match');
+		}
+		return true;
+	}
+
+	private function generateTokenHash($accessToken) {
+		$atHash = hash('sha256', $accessToken);
+		$atHash = substr($atHash, 0, 32);
+		$atHash = hex2bin($atHash);
+		$atHash = Base64Url::encode($atHash);
+		return $atHash;
 	}
 
 	private function getIdTokenFromJwt($jwt) {
