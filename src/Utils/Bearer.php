@@ -14,6 +14,7 @@ use Lcobucci\JWT\Validation\Constraint\SignedWith;
 use Lcobucci\JWT\Validation\RequiredConstraintsViolated;
 use Pdsinterop\Solid\Auth\Exception\AuthorizationHeaderException;
 use Pdsinterop\Solid\Auth\Exception\InvalidTokenException;
+use Pdsinterop\Solid\Auth\Utils\TokenValidatorTrait;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
@@ -24,6 +25,7 @@ use Psr\Http\Message\ServerRequestInterface;
  * https://datatracker.ietf.org/doc/html/rfc7800
  */
 class Bearer {
+	use TokenValidatorTrait;
 
 	private JtiValidator $jtiValidator;
 	private $leeway;
@@ -106,6 +108,10 @@ class Bearer {
 			throw new InvalidTokenException('Access token algorithm is not allowed');
 		}
 
+		// This PoP token is signed by the client, not by the issuer. What it
+		// asserts comes from the ID token inside it, which validateIdToken()
+		// verifies against the issuer's keys.
+
 		return true;
 	}
 
@@ -124,13 +130,6 @@ class Bearer {
 		if ($exp === null) {
 			throw new InvalidTokenException('ID token has no expiry (exp)');
 		}
-		$validationConstraints = [];
-		$leeway = new DateInterval($this->leeway);
-		$clock = SystemClock::fromUTC();
-		$validationConstraints[] = new LooseValidAt($clock, $leeway); // It will use the current time to validate (iat, nbf and exp)
-		if (!$jwtConfig->validator()->validate($idToken, ...$validationConstraints)) {
-			$jwtConfig->validator()->assert($idToken, ...$validationConstraints); // throws an explanatory exception
-		}
 
 		$alg = $idToken->headers()->get("alg");
 		if ($alg === "none") {
@@ -139,6 +138,25 @@ class Bearer {
 
 		if (!in_array($alg, $this->allowedAlgs)) {
 			throw new InvalidTokenException('ID token algorithm is not allowed');
+		}
+
+		$issuer = $idToken->claims()->get("iss");
+		if ($issuer === null) {
+			throw new InvalidTokenException('ID token has no issuer (iss)');
+		}
+
+		try {
+			$key = $this->validateTokenSignature($idToken, $jwtConfig->validator());
+		} catch (Exception $e) {
+			throw new InvalidTokenException('ID token key signature could not be verified with issuer');
+		}
+
+		$validationConstraints = [];
+		$leeway = new DateInterval($this->leeway);
+		$clock = SystemClock::fromUTC();
+		$validationConstraints[] = new LooseValidAt($clock, $leeway); // It will use the current time to validate (iat, nbf and exp)
+		if (!$jwtConfig->validator()->validate($idToken, ...$validationConstraints)) {
+			$jwtConfig->validator()->assert($idToken, ...$validationConstraints); // throws an explanatory exception
 		}
 
 		return true;

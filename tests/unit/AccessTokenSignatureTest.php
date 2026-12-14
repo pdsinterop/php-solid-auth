@@ -38,6 +38,7 @@ class AccessTokenSignatureTest extends AbstractTestCase
     private string $serverPublicKey;
     private string $attackerPrivateKey;
     private array $attackerJwk;
+    private array $serverJwk;
 
     protected function setUp(): void
     {
@@ -54,6 +55,14 @@ class AccessTokenSignatureTest extends AbstractTestCase
             'n' => Base64Url::encode($details['rsa']['n']),
             'e' => Base64Url::encode($details['rsa']['e']),
         ];
+        $keyInfo = \openssl_pkey_get_details(\openssl_pkey_get_public($this->serverPublicKey));
+        $this->serverJwk = [
+            'alg' => 'RS256',
+            'kty' => 'RSA',
+            'n' => Base64Url::encode($keyInfo['rsa']['n']),
+            'e' => Base64Url::encode($keyInfo['rsa']['e']),
+            'key_ops' => ['verify']
+        ];
     }
 
     /////////////////////////////////// DPOP \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\
@@ -69,7 +78,6 @@ class AccessTokenSignatureTest extends AbstractTestCase
 
         $this->expectException(InvalidTokenException::class);
         $this->expectExceptionMessage('Access token without signature is not allowed');
-
         $this->dpop()->getWebId($request);
     }
 
@@ -119,7 +127,9 @@ class AccessTokenSignatureTest extends AbstractTestCase
         $this->expectException(InvalidTokenException::class);
         $this->expectExceptionMessage('does not match');
 
-        $this->dpop()->getWebId($request);
+        $dpop = $this->dpop();
+        $dpop->keyCache = [self::ISSUER => [$this->serverJwk]];
+        $dpop->getWebId($request);
     }
 
     /**
@@ -135,7 +145,9 @@ class AccessTokenSignatureTest extends AbstractTestCase
         $this->expectException(InvalidTokenException::class);
         $this->expectExceptionMessage('cnf');
 
-        $this->dpop()->getWebId($request);
+        $dpop = $this->dpop();
+        $dpop->keyCache = [self::ISSUER => [$this->serverJwk]];
+        $dpop->getWebId($request);
     }
 
     /**
@@ -149,7 +161,9 @@ class AccessTokenSignatureTest extends AbstractTestCase
         $this->expectException(InvalidTokenException::class);
         $this->expectExceptionMessage('ath');
 
-        $this->dpop()->getWebId($request);
+        $dpop = $this->dpop();
+        $dpop->keyCache = [self::ISSUER => [$this->serverJwk]];
+        $dpop->getWebId($request);
     }
 
     /**
@@ -159,8 +173,10 @@ class AccessTokenSignatureTest extends AbstractTestCase
     {
         $accessToken = $this->sign($this->accessTokenPayload(), $this->serverPrivateKey);
         $request = $this->dpopRequest($accessToken, $this->dpopProof($accessToken));
+        $dpop = $this->dpop();
+        $dpop->keyCache = [self::ISSUER => [$this->serverJwk]];
 
-        $this->assertSame(self::VICTIM, $this->dpop()->getWebId($request));
+        $this->assertSame(self::VICTIM, $dpop->getWebId($request));
     }
 
     /**
@@ -170,8 +186,10 @@ class AccessTokenSignatureTest extends AbstractTestCase
     {
         $accessToken = $this->sign($this->accessTokenPayload(), $this->serverPrivateKey);
         $request = $this->dpopRequest($accessToken, $this->dpopProof($accessToken, null));
+        $dpop = $this->dpop();
+        $dpop->keyCache = [self::ISSUER => [$this->serverJwk]];
 
-        $this->assertSame(self::VICTIM, $this->dpop()->getWebId($request));
+        $this->assertSame(self::VICTIM, $dpop->getWebId($request));
     }
 
     /**
@@ -255,6 +273,57 @@ class AccessTokenSignatureTest extends AbstractTestCase
         $this->assertSame(self::VICTIM, $verified->claims()->get('sub'));
     }
 
+    ///////////////////////////// FORGED TOKENS \\\\\\\\\\\\\\\\\
+
+    /**
+     * @testdox DPop SHOULD reject an access token for the victim signed with the caller's own key
+     */
+    final public function testDpopRejectsAccessTokenSignedWithOtherKey(): void
+    {
+        $accessToken = $this->sign($this->accessTokenPayload(), $this->attackerPrivateKey);
+        $request = $this->dpopRequest($accessToken, $this->dpopProof($accessToken));
+
+        $this->expectException(InvalidTokenException::class);
+        $this->expectExceptionMessage('Access token key signature could not be verified with issuer');
+
+        $dpop = $this->dpop();
+        $dpop->keyCache = [self::ISSUER => [$this->serverJwk]];
+        $dpop->getWebId($request);
+    }
+
+    /**
+     * @testdox DPop SHOULD reject a token WHEN the issuer's keys cannot be found
+     */
+    final public function testDpopRejectsUnknownIssuer(): void
+    {
+        $payload = ['iss' => 'https://unknown.example'] + $this->accessTokenPayload();
+        $accessToken = $this->sign($payload, $this->attackerPrivateKey);
+        $request = $this->dpopRequest($accessToken, $this->dpopProof($accessToken));
+
+        $this->expectException(InvalidTokenException::class);
+        $this->expectExceptionMessage('Access token key signature could not be verified with issuer');
+
+        $dpop = $this->dpop();
+        $dpop->keyCache = ['https://unknown.example' => []];
+        $dpop->getWebId($request);
+    }
+
+    /**
+     * @testdox Bearer SHOULD reject an ID token for the victim signed with the caller's own key
+     */
+    final public function testBearerRejectsIdTokenSignedWithOtherKey(): void
+    {
+        $idToken = $this->sign($this->idTokenPayload(), $this->attackerPrivateKey);
+        $popToken = $this->sign($this->popTokenPayload($idToken), $this->attackerPrivateKey);
+
+        $this->expectException(InvalidTokenException::class);
+        $this->expectExceptionMessage('ID token key signature could not be verified with issuer');
+
+        $bearer = $this->bearer();
+        $bearer->keyCache = [self::ISSUER => [$this->serverJwk]];
+        $bearer->getWebId($this->bearerRequest($popToken));
+    }
+
     ////////////////////////////////// BEARER \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\
 
     /**
@@ -282,7 +351,11 @@ class AccessTokenSignatureTest extends AbstractTestCase
         $idToken = $this->sign($this->idTokenPayload(), $this->serverPrivateKey);
         $popToken = $this->sign($this->popTokenPayload($idToken), $this->attackerPrivateKey);
 
-        $this->assertSame(self::VICTIM, $this->bearer()->getWebId($this->bearerRequest($popToken)));
+        $bearer = $this->bearer();
+        $bearer->keyCache = [self::ISSUER => [$this->serverJwk]];
+        $result = $bearer->getWebId($this->bearerRequest($popToken));
+
+        $this->assertSame(self::VICTIM, $result);
     }
 
     ///////////////////////////// HELPER FUNCTIONS \\\\\\\\\\\\\\\\\\\\\\\\\\\\\
