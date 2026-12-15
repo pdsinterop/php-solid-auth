@@ -259,7 +259,12 @@ class DPop {
 
 	public function validateJwt($jwt, $request) {
 		$parser = new Parser(new JoseEncoder());
-		$accessToken = $parser->parse($jwt);
+		try {
+			$accessToken = $parser->parse($jwt);
+		} catch (\Lcobucci\JWT\Token\InvalidTokenStructure $e) {
+			throw new InvalidTokenException('Access token without signature is not allowed');
+		}
+
 /*
 		$cnf = $accessToken->claims()->get("cnf");
 		if ($cnf === null) {
