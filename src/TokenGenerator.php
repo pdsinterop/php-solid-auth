@@ -10,9 +10,13 @@ use Pdsinterop\Solid\Auth\Enum\OpenId\OpenIdConnectMetadata as OidcMeta;
 use Laminas\Diactoros\Response\JsonResponse;
 use League\OAuth2\Server\CryptTrait;
 
-use Lcobucci\JWT\Configuration;
+use Lcobucci\JWT\Encoding\CannotDecodeContent;
+use Lcobucci\JWT\Encoding\JoseEncoder;
 use Lcobucci\JWT\Signer\Key\InMemory;
 use Lcobucci\JWT\Signer\Rsa\Sha256;
+use Lcobucci\JWT\Token\InvalidTokenStructure;
+use Lcobucci\JWT\Token\Parser;
+use Lcobucci\JWT\Token\UnsupportedHeaderFound;
 
 class TokenGenerator
 {
@@ -239,8 +243,8 @@ class TokenGenerator
 
     private function makeJwkThumbprint($dpop): string
     {
-        $dpopConfig = Configuration::forUnsecuredSigner();
-        $parsedDpop = $dpopConfig->parser()->parse($dpop);
+        $parser = new Parser(new JoseEncoder());
+        $parsedDpop = $parser()->parse($dpop);
         $jwk = $parsedDpop->headers()->get("jwk");
 
         if (empty($jwk)) {
