@@ -5,13 +5,17 @@ namespace Pdsinterop\Solid\Auth\Utils;
 use DateInterval;
 use Exception;
 use Lcobucci\Clock\SystemClock;
-use Lcobucci\JWT\Configuration;
+use Lcobucci\JWT\Encoding\JoseEncoder;
 use Lcobucci\JWT\Signer\Ecdsa\Sha256;
 use Lcobucci\JWT\Signer\Key\InMemory;
 use Lcobucci\JWT\Token\InvalidTokenStructure;
+use Lcobucci\JWT\Token\Parser;
+use Lcobucci\JWT\Token\UnsupportedHeaderFound;
+use Lcobucci\JWT\UnencryptedToken;
 use Lcobucci\JWT\Validation\Constraint\LooseValidAt;
 use Lcobucci\JWT\Validation\Constraint\SignedWith;
 use Lcobucci\JWT\Validation\RequiredConstraintsViolated;
+use Lcobucci\JWT\Validation\Validator;
 use Pdsinterop\Solid\Auth\Exception\AuthorizationHeaderException;
 use Pdsinterop\Solid\Auth\Exception\InvalidTokenException;
 use Pdsinterop\Solid\Auth\Utils\TokenValidatorTrait;
@@ -84,8 +88,8 @@ class Bearer {
 	 * @return bool
 	 */
 	public function validateJwt($jwt, $request) {
-		$jwtConfig = Configuration::forUnsecuredSigner();
-		$accessToken = $jwtConfig->parser()->parse($jwt);
+		$parser = new Parser(new JoseEncoder());
+		$accessToken = $parser->parse($jwt);
 
 		$exp = $accessToken->claims()->get("exp");
 		if ($exp === null) {
@@ -94,9 +98,10 @@ class Bearer {
 		$validationConstraints = [];
 		$leeway = new DateInterval($this->leeway);
 		$clock = SystemClock::fromUTC();
+		$validator = new Validator();
 		$validationConstraints[] = new LooseValidAt($clock, $leeway); // It will use the current time to validate (iat, nbf and exp)
-		if (!$jwtConfig->validator()->validate($accessToken, ...$validationConstraints)) {
-			$jwtConfig->validator()->assert($accessToken, ...$validationConstraints); // throws an explanatory exception
+		if (!$validator->validate($accessToken, ...$validationConstraints)) {
+			$validator->assert($accessToken, ...$validationConstraints); // throws an explanatory exception
 		}
 
 		$alg = $accessToken->headers()->get("alg");
@@ -123,8 +128,8 @@ class Bearer {
 	 * @throws InvalidTokenException when the tokens is not valid
 	 */
 	public function validateIdToken($idTokenJwt, $request) {
-		$jwtConfig = Configuration::forUnsecuredSigner();
-		$idToken = $jwtConfig->parser()->parse($idTokenJwt);
+		$parser = new Parser(new JoseEncoder());
+		$idToken = $parser->parse($idTokenJwt);
 
 		$exp = $idToken->claims()->get("exp");
 		if ($exp === null) {
@@ -145,8 +150,9 @@ class Bearer {
 			throw new InvalidTokenException('ID token has no issuer (iss)');
 		}
 
+		$validator = new Validator();
 		try {
-			$key = $this->validateTokenSignature($idToken, $jwtConfig->validator());
+			$key = $this->validateTokenSignature($idToken, $validator);
 		} catch (Exception $e) {
 			throw new InvalidTokenException('ID token key signature could not be verified with issuer');
 		}
@@ -155,8 +161,8 @@ class Bearer {
 		$leeway = new DateInterval($this->leeway);
 		$clock = SystemClock::fromUTC();
 		$validationConstraints[] = new LooseValidAt($clock, $leeway); // It will use the current time to validate (iat, nbf and exp)
-		if (!$jwtConfig->validator()->validate($idToken, ...$validationConstraints)) {
-			$jwtConfig->validator()->assert($idToken, ...$validationConstraints); // throws an explanatory exception
+		if (!$validator->validate($idToken, ...$validationConstraints)) {
+			$validator->assert($idToken, ...$validationConstraints); // throws an explanatory exception
 		}
 
 		return true;
@@ -170,9 +176,9 @@ class Bearer {
 	 * @throws InvalidTokenException when the tokens is not valid
 	 */
 	public function validateJwtIdToken($jwt, $idTokenJwt, $request) {
-		$jwtConfig = Configuration::forUnsecuredSigner();
-		$idToken = $jwtConfig->parser()->parse($idTokenJwt);
-		$accessToken = $jwtConfig->parser()->parse($jwt);
+		$parser = new Parser(new JoseEncoder());
+		$idToken = $parser->parse($idTokenJwt);
+		$accessToken = $parser->parse($jwt);
 
 		$idTokenAccessTokenHash = $idToken->claims()->get("at_hash");
 		$accessTokenHash = $this->generateTokenHash($jwt);
@@ -192,9 +198,9 @@ class Bearer {
 	}
 
 	private function getIdTokenFromJwt($jwt) {
-		$jwtConfig = Configuration::forUnsecuredSigner();
+		$parser = new Parser(new JoseEncoder());
 		try {
-			$jwt = $jwtConfig->parser()->parse($jwt);
+			$jwt = $parser->parse($jwt);
 		} catch(Exception $e) {
 			throw new InvalidTokenException("Invalid JWT token", 409, $e);
 		}
@@ -207,9 +213,9 @@ class Bearer {
 	}
 
 	private function getSubjectFromIdToken($idToken) {
-		$jwtConfig = Configuration::forUnsecuredSigner();
+		$parser = new Parser(new JoseEncoder());
 		try {
-			$jwt = $jwtConfig->parser()->parse($idToken);
+			$jwt = $parser->parse($idToken);
 		} catch(Exception $e) {
 			throw new InvalidTokenException("Invalid ID token", 409, $e);
 		}
