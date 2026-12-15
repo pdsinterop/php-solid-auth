@@ -30,6 +30,8 @@ class DPOPTest extends AbstractTestCase
     private $url;
     private $serverRequest;
     private $accessToken;
+    private $jwk;
+    private $issuer;
 
     protected function setUp(): void
     {
@@ -39,9 +41,11 @@ class DPOPTest extends AbstractTestCase
 
         $keyInfo = \openssl_pkey_get_details(\openssl_pkey_get_public($publicKey));
         $jwk = [
+            'alg' => 'RS256',
             'kty' => 'RSA',
             'n' => Base64Url::encode($keyInfo['rsa']['n']),
             'e' => Base64Url::encode($keyInfo['rsa']['e']),
+            'key_ops' => ['verify']
         ];
 
         //https://datatracker.ietf.org/doc/html/rfc9068#section-2.2
@@ -51,7 +55,7 @@ class DPOPTest extends AbstractTestCase
                 'alg' => 'RS256'
             ],
             "payload" => [
-                'iss' => 'example.com',
+                'iss' => 'https://example.com',
                 'iat' => time(),
                 'exp' => time()+3600,
                 'aud' => 'example.com',
@@ -61,13 +65,6 @@ class DPOPTest extends AbstractTestCase
             ]
         ]); 
 
-        $keyInfo = \openssl_pkey_get_details(\openssl_pkey_get_public($publicKey));
-        $jwk = [
-            'kty' => 'RSA',
-            'n' => Base64Url::encode($keyInfo['rsa']['n']),
-            'e' => Base64Url::encode($keyInfo['rsa']['e']),
-        ];
-
         $header = [
             'typ' => 'dpop+jwt',
             'alg' => 'RS256',
@@ -75,7 +72,7 @@ class DPOPTest extends AbstractTestCase
         ];
 
         $payload = [
-            'iss' => 'example.com',
+            'iss' => 'https://example.com',
             'aud' => 'example.com',
             'htm' => 'GET',
             'htu' => 'https://www.example.com',
@@ -92,6 +89,9 @@ class DPOPTest extends AbstractTestCase
         ]);
 
         $this->url = 'https://www.example.com';
+        $this->issuer = 'https://example.com';
+        $this->jwk = $jwk;
+
         $this->serverRequest = new ServerRequest(array(),array(), $this->url);
     }
 
@@ -369,6 +369,7 @@ class DPOPTest extends AbstractTestCase
         ;
 
         $dpop = new DPop($mockJtiValidator);
+        $dpop->keyCache = ["https://example.com" => [$this->jwk]];
 
         $request = new ServerRequest(array(
             'HTTP_AUTHORIZATION' => "dpop {$this->accessToken['token']}",
@@ -376,6 +377,7 @@ class DPOPTest extends AbstractTestCase
         ),array(), $this->url);
 
         $actual = $dpop->getWebId($request);
+
         $expected = 'mock sub';
 
         $this->assertEquals($expected, $actual);
@@ -517,6 +519,7 @@ class DPOPTest extends AbstractTestCase
             ->willReturn(true)
         ;
         $dpop = new DPop($mockJtiValidator);
+        $dpop->keyCache = ["https://example.com" => [$this->jwk]];
 
         $request = new ServerRequest(array(
             'HTTP_AUTHORIZATION' => "dpop {$accessToken['token']}",
@@ -549,6 +552,7 @@ class DPOPTest extends AbstractTestCase
             ->willReturn(true)
         ;
         $dpop = new DPop($mockJtiValidator);
+        $dpop->keyCache = ["https://example.com" => [$this->jwk]];
 
         $request = new ServerRequest(array(
             'HTTP_AUTHORIZATION' => "dpop {$this->accessToken['token']}",
@@ -620,6 +624,7 @@ class DPOPTest extends AbstractTestCase
         ;
 
         $dpop = new DPop($mockJtiValidator);
+        $dpop->keyCache = ["https://example.com" => [$this->jwk]];
 
         $request = new ServerRequest(array(
             'HTTP_AUTHORIZATION' => "dpop {$this->accessToken['token']}",

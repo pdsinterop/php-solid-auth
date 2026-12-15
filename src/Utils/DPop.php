@@ -8,15 +8,21 @@ use Jose\Component\Core\JWK;
 use Jose\Component\Core\Util\ECKey;
 use Jose\Component\Core\Util\RSAKey;
 use Lcobucci\Clock\SystemClock;
-use Lcobucci\JWT\Configuration;
+use Lcobucci\JWT\Encoding\CannotDecodeContent;
+use Lcobucci\JWT\Encoding\JoseEncoder;
 use Lcobucci\JWT\Signer\Ecdsa\Sha256;
 use Lcobucci\JWT\Signer\Key\InMemory;
 use Lcobucci\JWT\Token\InvalidTokenStructure;
+use Lcobucci\JWT\Token\Parser;
+use Lcobucci\JWT\Token\UnsupportedHeaderFound;
+use Lcobucci\JWT\UnencryptedToken;
 use Lcobucci\JWT\Validation\Constraint\LooseValidAt;
 use Lcobucci\JWT\Validation\Constraint\SignedWith;
 use Lcobucci\JWT\Validation\RequiredConstraintsViolated;
+use Lcobucci\JWT\Validation\Validator;
 use Pdsinterop\Solid\Auth\Exception\AuthorizationHeaderException;
 use Pdsinterop\Solid\Auth\Exception\InvalidTokenException;
+use Pdsinterop\Solid\Auth\Utils\TokenValidatorTrait;
 use Psr\Http\Message\ServerRequestInterface;
 
 /**
@@ -25,6 +31,7 @@ use Psr\Http\Message\ServerRequestInterface;
  * that matches the access token
  */
 class DPop {
+	use TokenValidatorTrait;
 
 	private JtiValidator $jtiValidator;
 	private $leeway;
@@ -60,7 +67,6 @@ class DPop {
 			[, $jwt] = explode(" ", $serverParams['HTTP_AUTHORIZATION'], 2);
 
 			$dpop = $serverParams['HTTP_DPOP'];
-
 			//@FIXME: check that there is just one DPoP token in the request
 			try {
 				$this->validateJwtDpop($jwt, $dpop, $request);
@@ -84,8 +90,8 @@ class DPop {
 	public function getDpopKey($dpop, $request) {
 		$this->validateDpop($dpop, $request);
 
-		$jwtConfig = Configuration::forUnsecuredSigner();
-		$dpop = $jwtConfig->parser()->parse($dpop);
+		$parser = new Parser(new JoseEncoder());
+		$dpop = $parser->parse($dpop);
 		$jwk  = $dpop->headers()->get("jwk");
 
 		if (isset($jwk['kid']) === false) {
@@ -171,8 +177,8 @@ class DPop {
 		$this->validateDpop($dpop, $request);
 		$this->validateJwt($jwt, $request);
 
-		$jwtConfig = Configuration::forUnsecuredSigner();
-		$accessToken = $jwtConfig->parser()->parse($jwt);
+		$parser = new Parser(new JoseEncoder());
+		$accessToken = $parser->parse($jwt);
 
 		$cnf = $accessToken->claims()->get("cnf");
 		if ($cnf === null) {
@@ -185,7 +191,7 @@ class DPop {
 
 		$jkt = $cnf['jkt'];
 
-		$dpopJwt = $jwtConfig->parser()->parse($dpop);
+		$dpopJwt = $parser->parse($dpop);
 		$jwk = $dpopJwt->headers()->get('jwk');
 
 		$jwkThumbprint = $this->makeJwkThumbprint($jwk);
@@ -226,8 +232,8 @@ class DPop {
 	public function validateIdTokenDpop($token, $dpop, $request) {
 		$this->validateDpop($dpop, $request);
 		$this->validateIdToken($token, $request);
-		$jwtConfig = Configuration::forUnsecuredSigner();
-		$jwt = $jwtConfig->parser()->parse($token);	
+		$parser = new Parser(new JoseEncoder());
+		$jwt = $parser->parse($token);
 		$cnf = $jwt->claims()->get("cnf");
 
 		if ($cnf === null) {
@@ -240,7 +246,7 @@ class DPop {
 
 		$jkt = $cnf['jkt'];
 
-		$dpopJwt = $jwtConfig->parser()->parse($dpop);
+		$dpopJwt = $parser->parse($dpop);
 		$jwk = $dpopJwt->headers()->get('jwk');
 
 		$jwkThumbprint = $this->makeJwkThumbprint($jwk);
@@ -252,8 +258,13 @@ class DPop {
 	}
 
 	public function validateJwt($jwt, $request) {
-		$jwtConfig = Configuration::forUnsecuredSigner();
-		$accessToken = $jwtConfig->parser()->parse($jwt);
+		$parser = new Parser(new JoseEncoder());
+		try {
+			$accessToken = $parser->parse($jwt);
+		} catch (\Lcobucci\JWT\Token\InvalidTokenStructure $e) {
+			throw new InvalidTokenException('Access token without signature is not allowed');
+		}
+
 /*
 		$cnf = $accessToken->claims()->get("cnf");
 		if ($cnf === null) {
@@ -268,13 +279,6 @@ class DPop {
 		if ($exp === null) {
 			throw new InvalidTokenException('Access token has no expiry (exp)');
 		}
-		$validationConstraints = [];
-		$leeway = new DateInterval($this->leeway);
-		$clock = SystemClock::fromUTC();
-		$validationConstraints[] = new LooseValidAt($clock, $leeway); // It will use the current time to validate (iat, nbf and exp)
-		if (!$jwtConfig->validator()->validate($accessToken, ...$validationConstraints)) {
-			$jwtConfig->validator()->assert($accessToken, ...$validationConstraints); // throws an explanatory exception
-		}
 
 		$alg = $accessToken->headers()->get("alg");
 		if ($alg === "none") {
@@ -284,23 +288,37 @@ class DPop {
 			throw new InvalidTokenException('Access token algorithm is not allowed');
 		}
 
+		$issuer = $accessToken->claims()->get("iss");
+		if ($issuer === null) {
+			throw new InvalidTokenException('Access token has no issuer (iss)');
+		}
+
+		$validationConstraints = [];
+
+		$leeway = new DateInterval($this->leeway);
+		$clock = SystemClock::fromUTC();
+		$validationConstraints[] = new LooseValidAt($clock, $leeway); // It will use the current time to validate (iat, nbf and exp)
+		$validator = new Validator();
+		if (!$validator->validate($accessToken, ...$validationConstraints)) {
+			$validator->assert($accessToken, ...$validationConstraints); // throws an explanatory exception
+		}
+
+		try {
+			$key = $this->validateTokenSignature($accessToken, $validator);
+		} catch (Exception $e) {
+			throw new InvalidTokenException('Access token key signature could not be verified with issuer');
+		}
+
 		return true;
 	}
 
 	public function validateIdToken($idTokenJwt, $request) {
-		$jwtConfig = Configuration::forUnsecuredSigner();
-		$idToken = $jwtConfig->parser()->parse($idTokenJwt);
+		$parser = new Parser(new JoseEncoder());
+		$idToken = $parser->parse($idTokenJwt);
 
 		$exp = $idToken->claims()->get("exp");
 		if ($exp === null) {
 			throw new InvalidTokenException('ID token has no expiry (exp)');
-		}
-		$validationConstraints = [];
-		$leeway = new DateInterval($this->leeway);
-		$clock = SystemClock::fromUTC();
-		$validationConstraints[] = new LooseValidAt($clock, $leeway); // It will use the current time to validate (iat, nbf and exp)
-		if (!$jwtConfig->validator()->validate($idToken, ...$validationConstraints)) {
-			$jwtConfig->validator()->assert($idToken, ...$validationConstraints); // throws an explanatory exception
 		}
 
 		$alg = $idToken->headers()->get("alg");
@@ -311,6 +329,26 @@ class DPop {
 			throw new InvalidTokenException('ID token algorithm is not allowed');
 		}
 
+		$issuer = $idToken->claims()->get("iss");
+		if ($issuer === null) {
+			throw new InvalidTokenException('ID token has no issuer (iss)');
+		}
+
+		$validator = new Validator();
+		try {
+			$key = $this->validateTokenSignature($idToken, $validator);
+		} catch (Exception $e) {
+			throw new InvalidTokenException('ID token key signature could not be verified with issuer');
+		}
+
+		$validationConstraints = [];
+
+		$leeway = new DateInterval($this->leeway);
+		$clock = SystemClock::fromUTC();
+		$validationConstraints[] = new LooseValidAt($clock, $leeway); // It will use the current time to validate (iat, nbf and exp)
+		if (!$validator->validate($accessToken, ...$validationConstraints)) {
+			$validator->assert($accessToken, ...$validationConstraints); // throws an explanatory exception
+		}
 		return true;
 	}
 
@@ -353,9 +391,9 @@ class DPop {
 			       claim, with a hash of the access token
 		*/
 		// 1.  the string value is a well-formed JWT,
-		$jwtConfig = Configuration::forUnsecuredSigner();
+		$parser = new Parser(new JoseEncoder());
 		try {
-			$dpop = $jwtConfig->parser()->parse($dpop);
+			$dpop = $parser->parse($dpop);
 		} catch(\Exception $e) {
 			throw new InvalidTokenException('Invalid DPoP token', 400, $e);
 		}
@@ -421,23 +459,24 @@ class DPop {
 		//     in which the JWT was received, ignoring any query and fragment
 		// 	   parts,
 
-                $requestedPath = (string)$request->getUri();
-                $requestedPath = preg_replace("/[?#].*$/", "", $requestedPath); // Used in htu and jti check;
-                $htuClean = preg_replace("/[?#].*$/", "", $htu);
-                // error_log("REQUESTED HTU $htu");
-                // error_log("REQUESTED HTU cleaned $htuClean");
-                // error_log("REQUESTED PATH $requestedPath");
-                if ($htuClean != $requestedPath) { 
-                        throw new InvalidTokenException("htu does not match requested path");
-                }
+		$requestedPath = (string)$request->getUri();
+		$requestedPath = preg_replace("/[?#].*$/", "", $requestedPath); // Used in htu and jti check;
+		$htuClean = preg_replace("/[?#].*$/", "", $htu);
+		// error_log("REQUESTED HTU $htu");
+		// error_log("REQUESTED HTU cleaned $htuClean");
+		// error_log("REQUESTED PATH $requestedPath");
+		if ($htuClean != $requestedPath) {
+			throw new InvalidTokenException("htu does not match requested path");
+		}
 
 		// 8.  the token was issued within an acceptable timeframe (see Section 9.1), and
 
 		$leeway = new DateInterval($this->leeway);
 		$clock = SystemClock::fromUTC();
+		$validator = new Validator();
 		$validationConstraints[] = new LooseValidAt($clock, $leeway); // It will use the current time to validate (iat, nbf and exp)
-		if (!$jwtConfig->validator()->validate($dpop, ...$validationConstraints)) {
-			$jwtConfig->validator()->assert($dpop, ...$validationConstraints); // throws an explanatory exception
+		if (!$validator->validate($dpop, ...$validationConstraints)) {
+			$validator->assert($dpop, ...$validationConstraints); // throws an explanatory exception
 		}
 
 		// 9.  that, within a reasonable consideration of accuracy and resource utilization, a JWT with the same "jti" value has not been received previously (see Section 9.1).
@@ -454,9 +493,9 @@ class DPop {
 	}
 
 	private function getSubjectFromJwt($jwt) {
-		$jwtConfig = Configuration::forUnsecuredSigner();
+		$parser = new Parser(new JoseEncoder());
 		try {
-			$jwt = $jwtConfig->parser()->parse($jwt);
+			$jwt = $parser->parse($jwt);
 		} catch(Exception $e) {
 			throw new InvalidTokenException("Invalid JWT token", 409, $e);
 		}
