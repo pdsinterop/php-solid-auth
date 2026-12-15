@@ -5,7 +5,8 @@ namespace Pdsinterop\Solid\Auth\Utils;
 use Jose\Component\Core\JWK;
 use Jose\Component\Core\Util\RSAKey;
 use Laminas\Diactoros\ServerRequest;
-use Lcobucci\JWT\Configuration;
+use Lcobucci\JWT\Encoding\JoseEncoder;
+use Lcobucci\JWT\Token\Parser;
 use Pdsinterop\Solid\Auth\AbstractTestCase;
 use Pdsinterop\Solid\Auth\Exception\InvalidTokenException;
 
@@ -267,8 +268,8 @@ class AccessTokenSignatureTest extends AbstractTestCase
         ]]];
         $accessToken = $this->sign($this->accessTokenPayload(), $this->serverPrivateKey);
 
-        $jwtConfig = Configuration::forUnsecuredSigner();
-        $verified = $jwtConfig->parser()->parse($accessToken);
+        $parser = new Parser(new JoseEncoder());
+        $verified = $parser->parse($accessToken);
 
         $this->assertSame(self::VICTIM, $verified->claims()->get('sub'));
     }
