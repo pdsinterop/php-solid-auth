@@ -245,7 +245,7 @@ class TokenGenerator
     private function makeJwkThumbprint($dpop): string
     {
         $parser = new Parser(new JoseEncoder());
-        $parsedDpop = $parser()->parse($dpop);
+        $parsedDpop = $parser->parse($dpop);
         $jwk = $parsedDpop->headers()->get("jwk");
 
         if (empty($jwk)) {
