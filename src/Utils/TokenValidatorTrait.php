@@ -62,7 +62,7 @@ trait TokenValidatorTrait {
 		} else {
 			$streamContext = null;
 			if ($this->allowInsecureTls === true) {
-				$streamContext = stream_create_context([
+				$streamContext = stream_context_create([
 					'ssl' => [
 						'verify_peer' => false,
 						'allow_self_signed'=> true
