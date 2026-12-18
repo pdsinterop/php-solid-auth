@@ -470,6 +470,14 @@ class DPop {
 		}
 
 		// 8.  the token was issued within an acceptable timeframe (see Section 9.1), and
+		$iat = $dpop->claims()->get("iat");
+		if (!$iat instanceof \DateTimeInterface) {
+			throw new InvalidTokenException("iat is missing");
+		}
+		// Refuse proofs older than 5 minutes, so the jti replay check only has to remember that long.
+		if ($iat->getTimestamp() < time() - 300) {
+			throw new InvalidTokenException("DPoP proof is too old");
+		}
 
 		$leeway = new DateInterval($this->leeway);
 		$clock = SystemClock::fromUTC();
