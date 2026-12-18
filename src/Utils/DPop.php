@@ -309,6 +309,16 @@ class DPop {
 			throw new InvalidTokenException('Access token key signature could not be verified with issuer');
 		}
 
+		$webId = $accessToken->claims()->get("sub");
+		if ($webId === null) {
+			throw new InvalidTokenException('Access token has no subject (sub)');
+		}
+		try {
+			$this->validateWebIdIssuer($webId, $issuer);
+		} catch (Exception $e) {
+			throw new InvalidTokenException('Access token webId issuer does not match token issuer');
+		}
+
 		return true;
 	}
 
@@ -502,7 +512,7 @@ class DPop {
 
 		$sub = $jwt->claims()->get("sub");
 		if ($sub === null) {
-			throw new InvalidTokenException('Missing "SUB"');
+			throw new InvalidTokenException('Access token has no subject (sub)');
 		}
 		return $sub;
 	}
