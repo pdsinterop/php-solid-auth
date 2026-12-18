@@ -231,7 +231,7 @@ class TokenGenerator
     ///////////////////////////// HELPER FUNCTIONS \\\\\\\\\\\\\\\\\\\\\\\\\\\\\
 
     private function generateJti() {
-        return substr(md5((string)time()), 12); // FIXME: generate unique jti values
+        return bin2hex(random_bytes(16));
     }
 
     private function generateTokenHash($accessToken) {
