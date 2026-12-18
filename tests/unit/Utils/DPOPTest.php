@@ -370,6 +370,7 @@ class DPOPTest extends AbstractTestCase
 
         $dpop = new DPop($mockJtiValidator);
         $dpop->keyCache = ["https://example.com" => [$this->jwk]];
+        $dpop->webIdIssuerCache = [self::MOCK_SUBJECT => ["https://example.com"]];
 
         $request = new ServerRequest(array(
             'HTTP_AUTHORIZATION' => "dpop {$this->accessToken['token']}",
@@ -527,7 +528,7 @@ class DPOPTest extends AbstractTestCase
         ),array(), $this->url);
 
         $this->expectException(InvalidTokenException::class);
-        $this->expectExceptionMessage('Missing "SUB"');
+        $this->expectExceptionMessage('Access token has no subject (sub)');
 
         $dpop->getWebId($request);
     }
@@ -553,6 +554,7 @@ class DPOPTest extends AbstractTestCase
         ;
         $dpop = new DPop($mockJtiValidator);
         $dpop->keyCache = ["https://example.com" => [$this->jwk]];
+        $dpop->webIdIssuerCache = [self::MOCK_SUBJECT => ["https://example.com"]];
 
         $request = new ServerRequest(array(
             'HTTP_AUTHORIZATION' => "dpop {$this->accessToken['token']}",
@@ -625,6 +627,7 @@ class DPOPTest extends AbstractTestCase
 
         $dpop = new DPop($mockJtiValidator);
         $dpop->keyCache = ["https://example.com" => [$this->jwk]];
+        $dpop->webIdIssuerCache = [self::MOCK_SUBJECT => ["https://example.com"]];
 
         $request = new ServerRequest(array(
             'HTTP_AUTHORIZATION' => "dpop {$this->accessToken['token']}",
