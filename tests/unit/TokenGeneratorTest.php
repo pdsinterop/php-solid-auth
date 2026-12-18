@@ -304,6 +304,7 @@ class TokenGeneratorTest extends AbstractTestCase
         );
         $idToken = $tokenGenerator->bindAccessToken('mock access token', $idToken);
         $idToken = $tokenGenerator->signToken($idToken);
+        $jti = json_decode(Base64Url::decode(explode('.', $idToken)[1]), true)['jti'];
 
         $this->assertJwtEquals([
             [
@@ -318,7 +319,7 @@ class TokenGeneratorTest extends AbstractTestCase
                 'exp' => 4834,
                 'iat' => 1234,
                 'iss' => 'mock issuer',
-                'jti' => '4dc20036dbd8313ed055',
+                'jti' => $jti,
 //                'nonce' => 'mock nonce',
                 'sub' => 'mock subject',
             ],
@@ -407,6 +408,7 @@ class TokenGeneratorTest extends AbstractTestCase
         );
         $idToken = $tokenGenerator->bindAccessToken('mock access token', $idToken);
         $idToken = $tokenGenerator->signToken($idToken);
+        $jti = json_decode(Base64Url::decode(explode('.', $idToken)[1]), true)['jti'];
 
         $this->assertJwtEquals([[
             "alg"=>"RS256",
@@ -420,10 +422,28 @@ class TokenGeneratorTest extends AbstractTestCase
             'exp' => 4834,
             'iat' => 1234,
             'iss' => 'mock issuer',
-            'jti' => '4dc20036dbd8313ed055',
+            'jti' => $jti,
 //            'nbf' => -23225829905.789,
 //            'nonce' => 'mock nonce',
             'sub' => 'mock subject',
         ]], $idToken);
+    }
+
+    /**
+     * @testdox Token Generator SHOULD give each token its own jti WHEN tokens are generated in the same second
+     *
+     * @covers ::generateAccessToken
+     */
+    final public function testJtiIsUniqueWithinTheSameSecond(): void
+    {
+        $tokenGenerator = $this->createTokenGenerator();
+        $mockServer = $this->getMockBuilder(ServerInterface::class)->getMock();
+        $this->mockConfig->method('getServer')->willReturn($mockServer);
+
+        // time() is fixed at 1234 in this test namespace
+        $this->assertNotSame(
+            $tokenGenerator->generateAccessToken('mock clientId', 'mock subject')['payload']['jti'],
+            $tokenGenerator->generateAccessToken('mock clientId', 'mock subject')['payload']['jti']
+        );
     }
 }
