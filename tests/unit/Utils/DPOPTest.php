@@ -223,6 +223,38 @@ class DPOPTest extends AbstractTestCase
     }
 
     /**
+     * @testdox Dpop SHOULD refuse a DPoP proof WHEN its "iat" is $_dataName
+     *
+     * @covers ::validateDpop
+     * @dataProvider provideUnacceptableIat
+     */
+    public function testValidateDpopWithUnacceptableIat(?int $iatOffset, string $message): void
+    {
+        unset($this->dpop['payload']['nbf'], $this->dpop['payload']['exp'], $this->dpop['payload']['iat']);
+        if ($iatOffset !== null) {
+            $this->dpop['payload']['iat'] = time() + $iatOffset;
+        }
+        $token = $this->sign($this->dpop);
+
+        $mockJtiValidator = $this->createMockJtiValidator();
+        $mockJtiValidator->method('validate')->willReturn(true);
+        $dpop = new DPop($mockJtiValidator);
+
+        $this->expectException(InvalidTokenException::class);
+        $this->expectExceptionMessage($message);
+
+        $dpop->validateDpop($token['token'], $this->serverRequest);
+    }
+
+    public static function provideUnacceptableIat(): array
+    {
+        return [
+            'missing' => [null, 'iat is missing'],
+            'ten minutes old' => [-600, 'DPoP proof is too old'],
+        ];
+    }
+
+    /**
      * @testdox Dpop SHOULD return true WHEN asked to validate a valid DPOP
      *
      * @covers ::validateDpop
