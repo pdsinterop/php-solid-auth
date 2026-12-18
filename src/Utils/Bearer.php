@@ -165,6 +165,16 @@ class Bearer {
 			$validator->assert($idToken, ...$validationConstraints); // throws an explanatory exception
 		}
 
+		$webId = $idToken->claims()->get("sub");
+		if ($webId === null) {
+			throw new InvalidTokenException('ID token has no subject (sub)');
+		}
+		try {
+			$this->validateWebIdIssuer($webId, $issuer);
+		} catch (Exception $e) {
+			throw new InvalidTokenException('ID token webId issuer does not match token issuer');
+		}
+
 		return true;
 	}
 
@@ -222,7 +232,7 @@ class Bearer {
 
 		$sub = $jwt->claims()->get("sub");
 		if ($sub === null) {
-			throw new InvalidTokenException('Missing "sub"');
+                        throw new InvalidTokenException('ID token has no subject (sub)');
 		}
 		return $sub;
 	}

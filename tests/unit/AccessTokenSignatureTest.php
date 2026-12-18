@@ -363,12 +363,16 @@ class AccessTokenSignatureTest extends AbstractTestCase
 
     private function dpop(): DPop
     {
-        return new DPop($this->jtiValidator());
+        $dpop = new DPop($this->jtiValidator());
+        $dpop->webIdIssuerCache = [self::VICTIM => [self::ISSUER]];
+        return $dpop;
     }
 
     private function bearer(): Bearer
     {
-        return new Bearer($this->jtiValidator());
+        $bearer = new Bearer($this->jtiValidator());
+        $bearer->webIdIssuerCache = [self::VICTIM => [self::ISSUER]];
+        return $bearer;
     }
 
     private function jtiValidator(): JtiValidator
@@ -376,6 +380,25 @@ class AccessTokenSignatureTest extends AbstractTestCase
         $mock = $this->getMockBuilder(JtiValidator::class)->disableOriginalConstructor()->getMock();
         $mock->method('validate')->willReturn(true);
         return $mock;
+    }
+
+    /**
+     * @testdox DPop SHOULD reject an access token for the victim from an issuer the victim's WebID does not list
+     */
+    final public function testDpopRejectsTokenFromIssuerNotListedInWebId(): void
+    {
+        $attackerIssuer = 'https://attacker.example';
+        $payload = $this->accessTokenPayload();
+        $payload['iss'] = $attackerIssuer;
+        $accessToken = $this->sign($payload, $this->attackerPrivateKey);
+        $request = $this->dpopRequest($accessToken, $this->dpopProof($accessToken));
+        $dpop = $this->dpop();
+        // What getIssuerKeys() would fetch from the attacker's openid-configuration and jwks_uri.
+        $dpop->keyCache = [$attackerIssuer => [$this->attackerJwk + ['alg' => 'RS256']]];
+
+        $this->expectException(InvalidTokenException::class);
+        $this->expectExceptionMessage('Access token webId issuer does not match token issuer');
+        $dpop->getWebId($request);
     }
 
     private function accessTokenPayload(): array
