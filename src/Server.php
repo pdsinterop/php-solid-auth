@@ -22,7 +22,7 @@ class Server
     private $config;
     /** @var Response */
     private $response;
-
+    private $allowedAuthCodeAlgs;
     //////////////////////////////// PUBLIC API \\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\\
 
     final public function __construct(
@@ -33,6 +33,7 @@ class Server
         $this->authorizationServer = $authorizationServer;
         $this->config = $config;
         $this->response = $response;
+        $this->allowedAuthCodeAlgs = ['S256'];
     }
 
     final public function respondToAccessTokenRequest(Request $request) : Response
@@ -71,6 +72,19 @@ class Server
         $response = $this->response;
 
         try {
+            // league only requires PKCE from public clients and treats a missing method as "plain".
+            $query = $request->getQueryParams();
+            $responseType = $query['response_type'] ?? null;
+            if ($responseType === 'code') {
+                if (empty($query['code_challenge'])) {
+                    throw OAuthServerException::invalidRequest('code_challenge', 'No PCKE code_challenge received');
+                }
+                $codeChallengeMethod = $query['code_challenge_method'] ?? null;
+                if (!in_array($codeChallengeMethod, $this->allowedAuthCodeAlgs)) {
+                    throw OAuthServerException::invalidRequest('code_challenge', 'Unsupported PKCE code_challenge_method');
+                }
+            }
+
             // Validate the HTTP request and return an AuthorizationRequest object.
             $authRequest = $authorizationServer->validateAuthorizationRequest($request);
         } catch (OAuthServerException $serverException) {
