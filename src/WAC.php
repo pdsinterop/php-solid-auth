@@ -348,7 +348,6 @@ class WAC {
 		);
                 if (str_ends_with($filename, '.acl')) {
                         $aclOptions = array(
-                                $this->normalizePath($path.'/'.$filename),
 				$this->normalizePath($path.'/.acl'),
                         );
                 }
