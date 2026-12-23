@@ -42,6 +42,7 @@ use Pdsinterop\Solid\Auth\Utils\Base64Url;
  * @uses \Pdsinterop\Solid\Auth\Repository\Client
  * @uses \Pdsinterop\Solid\Auth\Repository\RefreshToken
  * @uses \Pdsinterop\Solid\Auth\Repository\Scope
+ * @uses \Pdsinterop\Solid\Auth\Utils\Base64Url::encode
  */
 class GrantFlowTest extends AbstractTestCase
 {
@@ -80,11 +81,34 @@ class GrantFlowTest extends AbstractTestCase
         $this->assertRefused($this->token($refreshPost));
     }
 
+    /**
+     * @testdox The authorize endpoint SHOULD refuse the code flow WHEN PKCE is $_dataName
+     *
+     * @dataProvider provideRefusedPkce
+     */
+    public function testAuthorizeRefusesCodeFlowWithoutS256Pkce(array $pkce, string $secret = ''): void
+    {
+        $response = $this->authorize($pkce, $secret);
+
+        $this->assertSame(400, $response->getStatusCode());
+        $this->assertSame('invalid_request', $this->json($response)['error']);
+    }
+
+    public static function provideRefusedPkce(): array
+    {
+        $challenge = str_repeat('a', 43);
+        return [
+            'missing (confidential client)' => [[], 'secret'],
+            'plain' => [['code_challenge' => $challenge, 'code_challenge_method' => 'plain']],
+            'missing the method (league defaults to plain)' => [['code_challenge' => $challenge]],
+        ];
+    }
+
     ////////////////////////////// UTILITY METHODS \\\\\\\\\\\\\\\\\\\\\\\\\\\\\
 
-    private function createServer(): Server
+    private function createServer(string $secret = ''): Server
     {
-        $client = new ClientConfig(self::CLIENT, '', [self::REDIRECT]);
+        $client = new ClientConfig(self::CLIENT, $secret, [self::REDIRECT]);
         $config = (new ConfigFactory($client, $this->encryptionKey, $this->privateKey, $this->publicKey, [
             'issuer' => 'https://pods.example/',
             'authorization_endpoint' => 'https://pods.example/authorize',
@@ -112,14 +136,14 @@ class GrantFlowTest extends AbstractTestCase
         return new Server((new AuthorizationServerFactory($config, $repositories))->create(), $config, new Response());
     }
 
-    private function authorize(array $pkce): Response
+    private function authorize(array $pkce, string $secret = ''): Response
     {
         $query = ['client_id' => self::CLIENT, 'redirect_uri' => self::REDIRECT, 'response_type' => 'code', 'scope' => 'openid', 'state' => 's'] + $pkce;
         $request = (new ServerRequest([], [], 'https://pods.example/authorize', 'GET'))->withQueryParams($query);
         $user = new User();
         $user->setIdentifier('https://alice.pods.example/profile/card#me');
 
-        return $this->withoutDeprecations(fn() => $this->createServer()->respondToAuthorizationRequest($request, $user, true));
+        return $this->withoutDeprecations(fn() => $this->createServer($secret)->respondToAuthorizationRequest($request, $user, true));
     }
 
     private function issueCode(): string
