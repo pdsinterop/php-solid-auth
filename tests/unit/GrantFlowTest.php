@@ -42,6 +42,7 @@ use Pdsinterop\Solid\Auth\Utils\Base64Url;
  * @uses \Pdsinterop\Solid\Auth\Repository\Client
  * @uses \Pdsinterop\Solid\Auth\Repository\RefreshToken
  * @uses \Pdsinterop\Solid\Auth\Repository\Scope
+ * @uses \Pdsinterop\Solid\Auth\Utils\Base64Url::encode
  */
 class GrantFlowTest extends AbstractTestCase
 {
